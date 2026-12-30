@@ -1,0 +1,76 @@
+name: scrape
+
+on:
+  schedule:
+    - cron: '17 13 * * *' # every day at 5:17am Pacific (13:17 UTC)
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'daily = refresh everything, search = scrape one keyword, cache = only download ad videos/covers'
+        type: choice
+        options: [daily, search, cache]
+        default: daily
+      keyword:
+        description: 'Keyword (search mode only)'
+        type: string
+        required: false
+        default: ''
+      speed:
+        description: 'fast = quick debug pacing (high rate), normal = human-like slow pacing'
+        type: choice
+        options: [normal, fast]
+        default: normal
+      rounds:
+        description: 'TikTok Shop category rounds (empty = default 6)'
+        type: string
+        required: false
+        default: ''
+
+concurrency:
+  group: scrape
+  cancel-in-progress: false
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    defaults:
+      run:
+        working-directory: scraper
+    steps:
+      # Source code lives in the private repo; this public repo only hosts the workflow.
+      - uses: actions/checkout@v4
+        with:
+          repository: lai-tan/signal-deck
+          ref: main
+          token: ${{ secrets.SRC_TOKEN }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Install ffmpeg (shrink cached ad videos)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      - name: Scrape
+        run: npx tsx src/run.ts
+        env:
+          MODE: ${{ inputs.mode || 'daily' }}
+          KEYWORD: ${{ inputs.keyword }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          APP_URL: ${{ vars.APP_URL }}
+          SHOP_CATEGORY_CONCURRENCY: ${{ inputs.speed == 'fast' && '6' || '2' }}
+          SHOP_CATEGORY_DELAY_MS: ${{ inputs.speed == 'fast' && '200' || '2000' }}
+          SHOP_TOP_ROUNDS: ${{ inputs.rounds || '8' }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_PUBLIC_BASE: ${{ vars.R2_PUBLIC_BASE || secrets.R2_PUBLIC_BASE }}
