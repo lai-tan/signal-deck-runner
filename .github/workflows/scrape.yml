@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'daily = refresh everything, search = scrape one keyword, cache = only download ad videos/covers'
+        description: 'daily = refresh everything, signals = demand signals only, search = scrape one keyword, cache = only download ad videos/covers'
         type: choice
-        options: [daily, search, cache]
+        options: [daily, signals, search, cache]
         default: daily
       keyword:
         description: 'Keyword (search mode only)'
@@ -74,3 +74,9 @@ jobs:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_PUBLIC_BASE: ${{ vars.R2_PUBLIC_BASE || secrets.R2_PUBLIC_BASE }}
+          SIGNALS_ENABLED: '1'
+          TRENDS_GEO: US
+          AMAZON_ENABLED: '1'
+          AMAZON_MOVERS_ENABLED: '1'
+          AMAZON_DELAY_MS: '2500'
+          DEMAND_RETENTION_DAYS: '60'
