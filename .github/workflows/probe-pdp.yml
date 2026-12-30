@@ -1,0 +1,17 @@
+name: probe-pdp
+on: workflow_dispatch
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: curl PDP (desktop UA)
+        run: |
+          URL="https://shop.tiktok.com/us/pdp/24k-gold-forever-rose-shamrock-handmade-lasting-beauty/1732329749549126078"
+          curl -sS -L --max-time 30 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" -H "Accept: text/html,application/xhtml+xml" -H "Accept-Language: en-US,en;q=0.9" -o /tmp/pdp.html -w "http=%{http_code} bytes=%{size_download} final=%{url_effective}\n" "$URL" || echo curl_failed
+          echo "---head---"; head -c 400 /tmp/pdp.html; echo; echo "---title---"; grep -o "<title>[^<]*" /tmp/pdp.html | head -2
+      - name: curl PDP (mobile UA + product API guess)
+        run: |
+          URL="https://shop.tiktok.com/us/pdp/24k-gold-forever-rose-shamrock-handmade-lasting-beauty/1732329749549126078"
+          curl -sS -L --max-time 30 -A "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1" -o /tmp/pdp2.html -w "http=%{http_code} bytes=%{size_download}\n" "$URL" || echo curl_failed
+          head -c 300 /tmp/pdp2.html; echo
