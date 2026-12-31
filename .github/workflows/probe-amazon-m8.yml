@@ -24,40 +24,37 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
-      - name: Probe Amazon categories and pagination
+      - name: Probe amazon categories (slow, raw diagnostics)
         run: |
           cat > probe_m8.ts <<'PROBE_EOF'
-          import { fetchAmazonList, DEFAULT_AMAZON_CATEGORIES } from './src/amazon.ts';
-
-          const candidates = ['kitchen','lawn-garden','hpc','wireless','fashion','pc','automotive','baby-products','arts-crafts-sewing','grocery','industrial','hi','appliances','videogames'];
-          const all = [...DEFAULT_AMAZON_CATEGORIES, ...candidates];
+          import { parseAmazonList, amazonListUrl } from './src/amazon.ts';
+          const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+          const cats = ['kitchen','lawn-garden','hpc','wireless','fashion','pc','automotive','baby-products','arts-crafts-sewing','grocery','industrial','hi','appliances','videogames'];
           const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-          const results: any[] = [];
-          let imgSample: string | null = null;
-          for (const cat of all) {
-            let p1: any[] = [], p2: any[] = [], err = '';
-            try { p1 = await fetchAmazonList('amazon_bsr', cat, 50, 1); } catch (e: any) { err += `p1:${String(e?.message ?? e).slice(0,120)}; `; }
-            await sleep(1500);
-            try { p2 = await fetchAmazonList('amazon_bsr', cat, 50, 2); } catch (e: any) { err += `p2:${String(e?.message ?? e).slice(0,120)}; `; }
-            const k1 = new Set(p1.map((x: any) => x.signalKey));
-            const overlap = p2.filter((x: any) => k1.has(x.signalKey)).length;
-            const img = p1.map((x: any) => x.extra?.image).find(Boolean) ?? null;
-            if (!imgSample && img) imgSample = img;
-            const r = { cat, p1: p1.length, p2: p2.length, overlap, first: p1[0]?.signalKey ?? '', last: p1[p1.length-1]?.signalKey ?? '', p2first: p2[0]?.signalKey ?? '', imgHost: img ? (() => { try { return new URL(img).host; } catch { return 'badurl'; } })() : '', err };
-            results.push(r);
-            console.log('PROBE ' + JSON.stringify(r));
-            await sleep(1500);
-          }
-          console.log('PROBE_IMG ' + JSON.stringify({ imgSample }));
-          if (imgSample) {
-            try {
-              const r = await fetch(imgSample, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', Referer: 'https://www.amazon.com/', Accept: 'image/avif,image/webp,image/jpeg,image/*,*/*;q=0.8' }, signal: AbortSignal.timeout(20000) });
-              const buf = await r.arrayBuffer();
-              console.log('PROBE_IMG_RESULT ' + JSON.stringify({ status: r.status, ct: r.headers.get('content-type'), bytes: buf.byteLength }));
-            } catch (e: any) {
-              console.log('PROBE_IMG_RESULT ' + JSON.stringify({ error: String(e?.message ?? e).slice(0, 200) }));
+          async function get(cat: string, page: number) {
+            const base = amazonListUrl('amazon_bsr', cat);
+            const url = page > 1 ? `${base}?pg=${page}` : base;
+            for (let a = 1; a <= 3; a++) {
+              const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'Accept-Language': 'en-US,en;q=0.9' }, redirect: 'follow', signal: AbortSignal.timeout(30000) });
+              const html = await r.text();
+              const items = parseAmazonList(html, 'amazon_bsr', cat, 50, page);
+              if (items.length) return { items, status: r.status, bytes: html.length, attempts: a, note: '' };
+              if (a < 3) { await sleep(5000); continue; }
+              const title = /<title>([^<]*)<\/title>/i.exec(html)?.[1]?.slice(0, 120) ?? '';
+              const text = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 180);
+              return { items, status: r.status, bytes: html.length, attempts: a, note: `title=${title} | text=${text}` };
             }
+            return { items: [], status: 0, bytes: 0, attempts: 3, note: 'unreachable' };
           }
-          console.log('PROBE_DONE ' + results.length);
+          for (const cat of cats) {
+            const p1 = await get(cat, 1);
+            await sleep(3000);
+            const p2 = await get(cat, 2);
+            const k1 = new Set(p1.items.map((x: any) => x.signalKey));
+            const overlap = p2.items.filter((x: any) => k1.has(x.signalKey)).length;
+            console.log('PROBE ' + JSON.stringify({ cat, p1: p1.items.length, p2: p2.items.length, overlap, p1bytes: p1.bytes, p2bytes: p2.bytes, p1a: p1.attempts, p2a: p2.attempts, p1note: p1.note.slice(0, 200), p2note: p2.note.slice(0, 200), first: p1.items[0]?.signalKey ?? '' }));
+            await sleep(3000);
+          }
+          console.log('PROBE_DONE');
           PROBE_EOF
           npx tsx probe_m8.ts
