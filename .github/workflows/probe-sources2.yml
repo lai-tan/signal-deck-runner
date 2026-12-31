@@ -1,0 +1,101 @@
+name: probe-sources2
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install Playwright
+        run: npm init -y >/dev/null 2>&1 && npm i playwright@1.61.0 --no-audit --no-fund
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Write probe script
+        run: |
+          cat > probe.mjs <<'PROBE_EOF'
+          import { chromium } from 'playwright';
+          const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const short = (s, n = 160) => String(s ?? '').replace(/\s+/g, ' ').slice(0, n);
+
+          async function http(label, url, opts = {}) {
+            try {
+              const r = await fetch(url, {
+                headers: { 'User-Agent': UA, Accept: 'text/html,application/json;q=0.9,*/*;q=0.8', 'Accept-Language': 'en-US,en;q=0.9', ...(opts.headers || {}) },
+                redirect: 'follow',
+                signal: AbortSignal.timeout(25000),
+                ...opts,
+              });
+              const t = await r.text();
+              const title = (/<title[^>]*>(.*?)<\/title>/is.exec(t) || [])[1] || '';
+              const cf = /Just a moment|challenge-platform|cf-chl|Attention Required/i.test(t);
+              console.log(`[HTTP] ${label} -> ${r.status} ${t.length}b cf=${cf} title="${short(title, 80)}" head="${short(t, 150)}"`);
+            } catch (e) {
+              console.log(`[HTTP] ${label} -> ERR ${short(e?.message ?? e, 150)}`);
+            }
+          }
+
+          console.log('=== PLAIN HTTP PROBES ===');
+          await http('ks-format=json', 'https://www.kickstarter.com/discover/advanced?format=json');
+          await http('ks-advanced.json', 'https://www.kickstarter.com/discover/advanced.json?sort=magic');
+          await http('ig-explore', 'https://www.indiegogo.com/explore/all');
+          await http('ig-private_api', 'https://www.indiegogo.com/private_api/discover?sort=trending&page_num=1&per_page=12');
+          await http('ig-private_api2', 'https://www.indiegogo.com/private_api/projects?sort=trending');
+          await http('tt-video-api-cc', 'https://ads.tiktok.com/creative_radar_api/v1/popular_trend/video/list?period=7&page=1&limit=20&country_code=US&order_by=popular');
+          await http('tt-video-api-region', 'https://ads.tiktok.com/creative_radar_api/v1/popular_trend/video/list?period=7&page=1&limit=20&region=US&order_by=popular');
+          await http('tt-hashtag-api', 'https://ads.tiktok.com/creative_radar_api/v1/popular_trend/hashtag/list?period=7&page=1&limit=20&country_code=US&order_by=popular');
+          await http('tt-music-api', 'https://ads.tiktok.com/creative_radar_api/v1/popular_trend/music/list?period=7&page=1&limit=20&country_code=US&order_by=popular');
+          await http('tt-video-page-trends', 'https://ads.tiktok.com/creative/creativeCenter/trends/video?region=US&period=7');
+          await http('rd-json', 'https://www.reddit.com/r/beauty/top.json?limit=3&t=week');
+          await http('rd-oauth', 'https://oauth.reddit.com/r/beauty/top?limit=3');
+          await http('yt-no-key', 'https://www.googleapis.com/youtube/v3/search?part=snippet&q=posture+corrector&maxResults=1&type=video');
+
+          console.log('=== BROWSER PROBES ===');
+          const browser = await chromium.launch({ headless: true, args: ['--disable-blink-features=AutomationControlled', '--no-sandbox'] });
+          const ctx = await browser.newContext({ userAgent: UA, locale: 'en-US', viewport: { width: 1366, height: 900 } });
+          await ctx.addInitScript(() => { Object.defineProperty(navigator, 'webdriver', { get: () => undefined }); });
+
+          async function browse(label, url, waitMs, re, captureBody = false) {
+            const page = await ctx.newPage();
+            const hits = [];
+            page.on('response', async (res) => {
+              const u = res.url();
+              if (!re.test(u)) return;
+              let extra = '';
+              if (captureBody) {
+                try { const t = await res.text(); extra = ` body=${t.length}b ${short(t, 200)}`; } catch { extra = ' body=<err>'; }
+              }
+              hits.push(`${res.status()} ${u.slice(0, 160)}${extra}`);
+            });
+            try {
+              const r = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
+              await sleep(waitMs);
+              const info = await page.evaluate(() => ({
+                title: document.title,
+                text: short(document.body?.innerText, 300),
+                links: [...new Set([...document.querySelectorAll('a[href]')].map((a) => a.getAttribute('href')).filter((h) => /creativecenter|discover|explore/.test(h || '')))].slice(0, 15),
+              }));
+              console.log(`[PW] ${label} status=${r?.status()} final=${short(page.url(), 140)} title="${short(info.title, 80)}"`);
+              console.log(`[PW] ${label} text="${info.text}" links=${JSON.stringify(info.links)}`);
+              console.log(`[PW] ${label} hits(${hits.length}):\n  ` + hits.slice(0, 10).join('\n  '));
+            } catch (e) {
+              console.log(`[PW] ${label} ERR ${short(e?.message ?? e, 180)}`);
+            }
+            await page.close();
+          }
+
+          await browse('ks-discover', 'https://www.kickstarter.com/discover/advanced?sort=magic', 12000, /graphql|discover|advanced|api\//, true);
+          await browse('ig-explore', 'https://www.indiegogo.com/explore/all', 12000, /graphql|api|discover|explore/, true);
+          await browse('tt-cc-home', 'https://ads.tiktok.com/business/creativecenter/pc/en', 8000, /creative_radar_api/, false);
+          await browse('tt-cc-video-insp', 'https://ads.tiktok.com/business/creativecenter/inspiration/popular/video/pc/en?region=US&period=7', 12000, /creative_radar_api/, true);
+          await browse('tt-cc-video-trends', 'https://ads.tiktok.com/business/creativecenter/trends/video/pc/en?region=US&period=7', 12000, /creative_radar_api/, true);
+          await browser.close();
+          PROBE_EOF
+      - name: Probe
+        run: node probe.mjs
