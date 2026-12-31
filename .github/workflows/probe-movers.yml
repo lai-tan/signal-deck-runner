@@ -12,17 +12,8 @@ jobs:
             code=$(curl -sS -L -m 25 --compressed -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" -H "Accept-Language: en-US,en;q=0.9" "$u" -o /tmp/p.html -w "%{http_code}" || echo ERR)
             size=$(wc -c < /tmp/p.html 2>/dev/null || echo 0)
             echo "PROBE_RESULT $u => http=$code bytes=$size"
-            python3 - "$u" <<'PY'
-import re, html, sys
-h = open('/tmp/p.html', encoding='utf-8', errors='ignore').read()
-m = re.search(r'<title>(.*?)</title>', h, re.S)
-t = re.sub(r'<script.*?</script>|<style.*?</style>', '', h, flags=re.S)
-t = re.sub(r'<[^>]+>', ' ', t)
-t = re.sub(r'\s+', ' ', html.unescape(t))
-print('TITLE:', (html.unescape(m.group(1)).strip()[:120] if m else None))
-print('COUNTS: p13n-asin-index=%d data-asin=%d no-movers=%d captcha=%d robot=%d' % (
-    h.count('p13n-asin-index'), len(re.findall(r'data-asin="[A-Z0-9]{10}"', h)),
-    t.lower().count('no movers and shakers'), t.lower().count('captcha'), t.lower().count('robot')))
-print('TEXT:', t[:400])
-PY
+            grep -o -i "<title>[^<]*</title>" /tmp/p.html | head -1 | sed "s/^/TITLE: /"
+            grep -o -i "Sorry[^<]\{0,120\}" /tmp/p.html | head -2 | sed "s/^/SORRY: /"
+            echo "COUNTS p13n=$(grep -c p13n-asin-index /tmp/p.html) asin=$(grep -o "data-asin=\"[A-Z0-9]\{10\}\"" /tmp/p.html | wc -l) captcha=$(grep -c -i captcha /tmp/p.html) robot=$(grep -c -i robot /tmp/p.html)"
+            head -c 300 /tmp/p.html | tr "\n" " " | sed "s/^/RAW: /"
           done
