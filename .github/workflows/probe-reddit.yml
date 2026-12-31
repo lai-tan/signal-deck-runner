@@ -1,0 +1,68 @@
+name: probe-reddit
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Write probe script
+        run: |
+          cat > probe.mjs <<'PROBE_EOF'
+          const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+          const short = (s, n = 200) => String(s ?? '').replace(/\s+/g, ' ').slice(0, n);
+
+          async function get(label, url, extra = {}) {
+            try {
+              const r = await fetch(url, { headers: { 'User-Agent': UA, 'Accept-Language': 'en-US,en;q=0.9', Accept: 'text/html,application/json;q=0.9,*/*;q=0.8', ...extra }, redirect: 'follow', signal: AbortSignal.timeout(25000) });
+              const t = await r.text();
+              console.log(`[GET] ${label} -> ${r.status} final=${short(r.url, 150)} ${t.length}b`);
+              return t;
+            } catch (e) {
+              console.log(`[GET] ${label} -> ERR ${short(e?.message ?? e, 150)}`);
+              return '';
+            }
+          }
+
+          function ddgResults(html) {
+            const out = [];
+            const re = /result__a[^>]*href="([^"]+)"[^>]*>(.*?)<\/a>/g;
+            let m;
+            while ((m = re.exec(html)) && out.length < 10) out.push(`${short(m[2].replace(/<[^>]+>/g, ''), 120)} -> ${short(decodeURIComponent(m[1]), 200)}`);
+            return out;
+          }
+          function textOf(html) {
+            return html.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+          }
+
+          const q1 = encodeURIComponent('reddit "Max clients have been reached" prefs/apps');
+          const html1 = await get('ddg-q1', `https://html.duckduckgo.com/html/?q=${q1}`);
+          console.log('[DDG1]', ddgResults(html1).join('\n  '));
+          const q2 = encodeURIComponent('reddit create app "max clients" 2025 API access approval developer');
+          const html2 = await get('ddg-q2', `https://html.duckduckgo.com/html/?q=${q2}`);
+          console.log('[DDG2]', ddgResults(html2).join('\n  '));
+
+          const help = await get('reddit-api-wiki', 'https://support.reddithelp.com/hc/en-us/articles/16160319875092-Reddit-Data-API-Wiki');
+          const ht = textOf(help);
+          if (ht) {
+            for (const kw of ['approval', 'request', 'commercial', 'free', 'rate limit', '60', '100']) {
+              const i = ht.toLowerCase().indexOf(kw);
+              if (i >= 0) console.log(`[HELP ${kw}] ...${short(ht.slice(Math.max(0, i - 200), i + 300), 500)}...`);
+            }
+          }
+          const apps = await get('prefs-apps', 'https://www.reddit.com/prefs/apps');
+          console.log('[APPS]', short(textOf(apps), 600));
+
+          const apiPage = await get('reddit-dev-api', 'https://www.reddit.com/dev/api');
+          console.log('[DEVAPI]', short(textOf(apiPage), 400));
+
+          const rdev = await get('redditdev-search', 'https://www.reddit.com/r/redditdev/search.json?q=Max%20clients%20have%20been%20reached&restrict_sr=1&sort=new&limit=10');
+          console.log('[RDEV]', short(rdev, 800));
+          PROBE_EOF
+      - name: Probe
+        run: node probe.mjs
