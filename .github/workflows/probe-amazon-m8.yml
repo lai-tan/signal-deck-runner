@@ -1,0 +1,63 @@
+name: probe-amazon-m8
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: scraper
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: lai-tan/signal-deck
+          ref: main
+          token: ${{ secrets.SRC_TOKEN }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Probe Amazon categories and pagination
+        run: |
+          cat > probe_m8.ts <<'PROBE_EOF'
+          import { fetchAmazonList, DEFAULT_AMAZON_CATEGORIES } from './src/amazon.ts';
+
+          const candidates = ['kitchen','lawn-garden','hpc','wireless','fashion','pc','automotive','baby-products','arts-crafts-sewing','grocery','industrial','hi','appliances','videogames'];
+          const all = [...DEFAULT_AMAZON_CATEGORIES, ...candidates];
+          const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+          const results: any[] = [];
+          let imgSample: string | null = null;
+          for (const cat of all) {
+            let p1: any[] = [], p2: any[] = [], err = '';
+            try { p1 = await fetchAmazonList('amazon_bsr', cat, 50, 1); } catch (e: any) { err += `p1:${String(e?.message ?? e).slice(0,120)}; `; }
+            await sleep(1500);
+            try { p2 = await fetchAmazonList('amazon_bsr', cat, 50, 2); } catch (e: any) { err += `p2:${String(e?.message ?? e).slice(0,120)}; `; }
+            const k1 = new Set(p1.map((x: any) => x.signalKey));
+            const overlap = p2.filter((x: any) => k1.has(x.signalKey)).length;
+            const img = p1.map((x: any) => x.extra?.image).find(Boolean) ?? null;
+            if (!imgSample && img) imgSample = img;
+            const r = { cat, p1: p1.length, p2: p2.length, overlap, first: p1[0]?.signalKey ?? '', last: p1[p1.length-1]?.signalKey ?? '', p2first: p2[0]?.signalKey ?? '', imgHost: img ? (() => { try { return new URL(img).host; } catch { return 'badurl'; } })() : '', err };
+            results.push(r);
+            console.log('PROBE ' + JSON.stringify(r));
+            await sleep(1500);
+          }
+          console.log('PROBE_IMG ' + JSON.stringify({ imgSample }));
+          if (imgSample) {
+            try {
+              const r = await fetch(imgSample, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', Referer: 'https://www.amazon.com/', Accept: 'image/avif,image/webp,image/jpeg,image/*,*/*;q=0.8' }, signal: AbortSignal.timeout(20000) });
+              const buf = await r.arrayBuffer();
+              console.log('PROBE_IMG_RESULT ' + JSON.stringify({ status: r.status, ct: r.headers.get('content-type'), bytes: buf.byteLength }));
+            } catch (e: any) {
+              console.log('PROBE_IMG_RESULT ' + JSON.stringify({ error: String(e?.message ?? e).slice(0, 200) }));
+            }
+          }
+          console.log('PROBE_DONE ' + results.length);
+          PROBE_EOF
+          npx tsx probe_m8.ts
