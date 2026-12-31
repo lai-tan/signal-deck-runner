@@ -84,6 +84,10 @@ jobs:
           TRENDS_GEO: US
           AMAZON_ENABLED: '1'
           AMAZON_MOVERS_ENABLED: '0'
+          AMAZON_PRODUCTS_ENABLED: '1'
+          AMAZON_BSR_LIMIT: '50'
+          AMAZON_BSR_PAGES: '2'
+          AMAZON_SIGNAL_RETENTION_DAYS: '21'
           AMAZON_DELAY_MS: '2500'
           DEMAND_RETENTION_DAYS: '60'
           YOUTUBE_ENABLED: '1'
