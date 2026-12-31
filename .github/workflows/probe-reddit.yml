@@ -16,49 +16,20 @@ jobs:
           cat > probe.mjs <<'PROBE_EOF'
           const UA = 'signal-deck/0.1 (personal research tool; contact: lai-tan@users.noreply.github.com)';
           const short = (s, n = 200) => String(s ?? '').replace(/\s+/g, ' ').slice(0, n);
-
           async function get(label, url) {
-            const t0 = Date.now();
             try {
-              const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json,text/html;q=0.9,*/*;q=0.8' }, redirect: 'follow', signal: AbortSignal.timeout(25000) });
+              const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json' }, redirect: 'follow', signal: AbortSignal.timeout(30000) });
               const t = await r.text();
-              console.log(`[GET] ${label} -> ${r.status} ${t.length}b ${Date.now() - t0}ms`);
-              return t;
-            } catch (e) {
-              console.log(`[GET] ${label} -> ERR ${short(e?.message ?? e, 150)}`);
-              return '';
-            }
+              let j = null; try { j = JSON.parse(t); } catch {}
+              console.log(`[GET] ${label} -> ${r.status} n=${j?.data?.length ?? 'na'}`);
+              for (const p of (j?.data || []).slice(0, 3)) console.log(`  ${new Date(p.created_utc * 1000).toISOString()} r/${p.subreddit} score=${p.score} "${short(p.title, 80)}"`);
+            } catch (e) { console.log(`[GET] ${label} -> ERR ${short(e?.message ?? e, 150)}`); }
           }
-
-          // Reddit RSS
-          const rss = await get('reddit-rss', 'https://www.reddit.com/r/beauty/top/.rss?t=week');
-          console.log('[RSS] ' + short(rss, 250));
-
-          // Arctic Shift
-          const as1 = await get('arctic-beauty', 'https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=beauty&sort=desc&limit=3');
-          try {
-            const j = JSON.parse(as1);
-            console.log('[AS] keys=' + Object.keys(j) + ' n=' + (j.data?.length ?? 'na'));
-            for (const p of (j.data || []).slice(0, 3)) {
-              console.log(`[AS-POST] ${new Date(p.created_utc * 1000).toISOString()} r/${p.subreddit} score=${p.score} c=${p.num_comments} "${short(p.title, 90)}"`);
-            }
-          } catch { console.log('[AS] raw ' + short(as1, 300)); }
-          const as2 = await get('arctic-query', 'https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=beauty&query=recommend&sort=desc&limit=3');
-          console.log('[AS-Q] ' + short(as2, 400));
-          const as3 = await get('arctic-subreddits', 'https://arctic-shift.photon-reddit.com/api/subreddits/search?subreddit=beauty');
-          console.log('[AS-SR] ' + short(as3, 300));
-
-          // PullPush
-          const pp = await get('pullpush-beauty', 'https://api.pullpush.io/reddit/search/submission/?subreddit=beauty&size=3&sort=desc&sort_type=created_utc');
-          try {
-            const j = JSON.parse(pp);
-            console.log('[PP] n=' + (j.data?.length ?? 'na'));
-            for (const p of (j.data || []).slice(0, 3)) {
-              console.log(`[PP-POST] ${new Date(p.created_utc * 1000).toISOString()} score=${p.score} "${short(p.title, 90)}"`);
-            }
-          } catch { console.log('[PP] raw ' + short(pp, 300)); }
-          const pp2 = await get('pullpush-q', 'https://api.pullpush.io/reddit/search/submission/?q=posture%20corrector&size=3&sort=desc&sort_type=created_utc');
-          console.log('[PP-Q] ' + short(pp2, 300));
+          await get('pp-global', 'https://api.pullpush.io/reddit/search/submission/?size=3&sort=desc&sort_type=created_utc');
+          await get('pp-beautyguru', 'https://api.pullpush.io/reddit/search/submission/?subreddit=BeautyGuruChatter&size=3&sort=desc&sort_type=created_utc');
+          await get('pp-skincare', 'https://api.pullpush.io/reddit/search/submission/?subreddit=SkincareAddiction&size=3&sort=desc&sort_type=created_utc');
+          const t0 = Date.now();
+          try { const r = await fetch('https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=beauty&limit=1', { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(20000) }); console.log('[AS] ' + r.status + ' ' + short(await r.text(), 200)); } catch (e) { console.log('[AS] ERR ' + short(e?.message ?? e, 120)); }
           PROBE_EOF
       - name: Probe
         run: node probe.mjs
