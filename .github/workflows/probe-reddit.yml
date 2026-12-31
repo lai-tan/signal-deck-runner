@@ -14,14 +14,15 @@ jobs:
       - name: Write probe script
         run: |
           cat > probe.mjs <<'PROBE_EOF'
-          const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+          const UA = 'signal-deck/0.1 (personal research tool; contact: lai-tan@users.noreply.github.com)';
           const short = (s, n = 200) => String(s ?? '').replace(/\s+/g, ' ').slice(0, n);
 
-          async function get(label, url, accept = 'text/html,application/json;q=0.9,*/*;q=0.8') {
+          async function get(label, url) {
+            const t0 = Date.now();
             try {
-              const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: accept, 'Accept-Language': 'en-US,en;q=0.9' }, redirect: 'follow', signal: AbortSignal.timeout(25000) });
+              const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json,text/html;q=0.9,*/*;q=0.8' }, redirect: 'follow', signal: AbortSignal.timeout(25000) });
               const t = await r.text();
-              console.log(`[GET] ${label} -> ${r.status} ${t.length}b final=${short(r.url, 120)}`);
+              console.log(`[GET] ${label} -> ${r.status} ${t.length}b ${Date.now() - t0}ms`);
               return t;
             } catch (e) {
               console.log(`[GET] ${label} -> ERR ${short(e?.message ?? e, 150)}`);
@@ -29,38 +30,35 @@ jobs:
             }
           }
 
-          // GitHub issues search
-          const gh = await get('gh-issues', 'https://api.github.com/search/issues?q=%22Max+clients+have+been+reached%22+reddit&sort=created&order=desc&per_page=10', 'application/vnd.github+json');
+          // Reddit RSS
+          const rss = await get('reddit-rss', 'https://www.reddit.com/r/beauty/top/.rss?t=week');
+          console.log('[RSS] ' + short(rss, 250));
+
+          // Arctic Shift
+          const as1 = await get('arctic-beauty', 'https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=beauty&sort=desc&limit=3');
           try {
-            const j = JSON.parse(gh);
-            console.log('[GH] total=' + j.total_count);
-            for (const it of (j.items || []).slice(0, 10)) {
-              console.log(`[GH-ITEM] ${it.created_at} ${it.title} | ${it.html_url} | ${short(it.body, 350)}`);
+            const j = JSON.parse(as1);
+            console.log('[AS] keys=' + Object.keys(j) + ' n=' + (j.data?.length ?? 'na'));
+            for (const p of (j.data || []).slice(0, 3)) {
+              console.log(`[AS-POST] ${new Date(p.created_utc * 1000).toISOString()} r/${p.subreddit} score=${p.score} c=${p.num_comments} "${short(p.title, 90)}"`);
             }
-          } catch { console.log('[GH] parse fail', short(gh, 200)); }
+          } catch { console.log('[AS] raw ' + short(as1, 300)); }
+          const as2 = await get('arctic-query', 'https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=beauty&query=recommend&sort=desc&limit=3');
+          console.log('[AS-Q] ' + short(as2, 400));
+          const as3 = await get('arctic-subreddits', 'https://arctic-shift.photon-reddit.com/api/subreddits/search?subreddit=beauty');
+          console.log('[AS-SR] ' + short(as3, 300));
 
-          // Bing search
-          const bingQ = encodeURIComponent('reddit "Max clients have been reached" create app');
-          const bing = await get('bing', `https://www.bing.com/search?q=${bingQ}&setlang=en`);
-          const bingItems = [];
-          const re = /<li class="b_algo"[\s\S]*?<h2[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?(?:<p[^>]*>([\s\S]*?)<\/p>)?/g;
-          let m;
-          while ((m = re.exec(bing)) && bingItems.length < 8) {
-            bingItems.push(`${short(m[2].replace(/<[^>]+>/g, ''), 120)} -> ${short(m[1], 180)} :: ${short((m[3] || '').replace(/<[^>]+>/g, ''), 250)}`);
-          }
-          console.log('[BING]', bingItems.join('\n  '));
-          if (!bingItems.length) console.log('[BING] raw', short(bing, 600));
-
-          // Reddit dev api docs text for keywords
-          const api = await get('reddit-dev-api', 'https://www.reddit.com/dev/api');
-          const txt = api.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
-          for (const kw of ['approval', 'request access', 'create an app', 'OAuth2', 'developer']) {
-            const i = txt.toLowerCase().indexOf(kw.toLowerCase());
-            console.log(`[DEVAPI ${kw}] ${i >= 0 ? short(txt.slice(Math.max(0, i - 150), i + 300), 420) : 'not found'}`);
-          }
-          // old.reddit prefs/apps
-          await get('old-prefs-apps', 'https://old.reddit.com/prefs/apps');
-          // reddit help search via support site? skip
+          // PullPush
+          const pp = await get('pullpush-beauty', 'https://api.pullpush.io/reddit/search/submission/?subreddit=beauty&size=3&sort=desc&sort_type=created_utc');
+          try {
+            const j = JSON.parse(pp);
+            console.log('[PP] n=' + (j.data?.length ?? 'na'));
+            for (const p of (j.data || []).slice(0, 3)) {
+              console.log(`[PP-POST] ${new Date(p.created_utc * 1000).toISOString()} score=${p.score} "${short(p.title, 90)}"`);
+            }
+          } catch { console.log('[PP] raw ' + short(pp, 300)); }
+          const pp2 = await get('pullpush-q', 'https://api.pullpush.io/reddit/search/submission/?q=posture%20corrector&size=3&sort=desc&sort_type=created_utc');
+          console.log('[PP-Q] ' + short(pp2, 300));
           PROBE_EOF
       - name: Probe
         run: node probe.mjs
