@@ -30,6 +30,47 @@ jobs:
       - name: Probe Creative Center video trends DOM
         run: |
           cat > probe-ccvideo.mjs <<'PROBE_EOF'
+import { chromium } from 'playwright';
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const browser = await chromium.launch();
+const ctx = await browser.newContext({ userAgent: UA, viewport: { width: 1440, height: 950 }, locale: 'en-US' });
+const page = await ctx.newPage();
+const urls = [];
+page.on('response', async (r) => {
+  const u = r.url();
+  if (!/\/v1\//.test(u) && !/creative_radar_api/.test(u)) return;
+  if (/user\/info|location|configure\/safety/.test(u)) return;
+  let t = '';
+  try { const j = await r.json(); t = JSON.stringify(j).slice(0, 300); } catch {}
+  urls.push([u.slice(0, 300), t]);
+});
+await page.goto('https://ads.tiktok.com/creative/creativeCenter/trends/video?region=US&period=7', { waitUntil: 'domcontentloaded', timeout: 90000 });
+await page.waitForTimeout(10000);
+await page.keyboard.press('Escape').catch(() => {});
+const chips = await page.evaluate(() => Array.from(document.querySelectorAll('button,[role="tab"],[role="radiogroup"] *,a')).map((e) => (e.innerText || '').trim()).filter((t) => t && t.length < 40));
+console.log('CHIPS', JSON.stringify(Array.from(new Set(chips))));
+const links = await page.evaluate(() => Array.from(document.querySelectorAll('a')).map((a) => [a.innerText.trim().slice(0, 80), a.getAttribute('href')]));
+console.log('LINKS', JSON.stringify(links));
+const thumbs = await page.evaluate(() => Array.from(document.querySelectorAll('img')).map((i) => i.getAttribute('src')).filter(Boolean).slice(0, 20));
+console.log('IMGS', JSON.stringify(thumbs));
+const more = page.getByText(/^view more$/i).first();
+await more.click({ timeout: 5000 }).catch((e) => console.log('MORE_CLICK_FAIL', String(e).slice(0, 120)));
+await page.waitForTimeout(5000);
+console.log('AFTER_MORE_URL', page.url());
+console.log('AFTER_MORE_BODY', (await page.evaluate(() => document.body.innerText)).slice(0, 1200).replace(/\n+/g, ' | '));
+await page.goto('https://ads.tiktok.com/creative/creativeCenter/trends/video?region=US&period=7', { waitUntil: 'domcontentloaded', timeout: 90000 }).catch(() => {});
+await page.waitForTimeout(9000);
+const detail = page.getByText(/^view details$/i).first();
+console.log('DETAIL_VISIBLE', await detail.isVisible().catch(() => false));
+await detail.click({ timeout: 5000 }).catch((e) => console.log('DETAIL_CLICK_FAIL', String(e).slice(0, 120)));
+await page.waitForTimeout(7000);
+console.log('AFTER_DETAIL_URL', page.url());
+console.log('AFTER_DETAIL_BODY_BEGIN');
+console.log((await page.evaluate(() => document.body.innerText)).slice(0, 3500));
+console.log('AFTER_DETAIL_BODY_END');
+for (const [u, t] of urls) console.log('API', u, '|', t);
+await browser.close();
+PROBE_EOF'
           import { chromium } from 'playwright';
 
           const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
