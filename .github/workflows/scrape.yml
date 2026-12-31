@@ -25,6 +25,11 @@ on:
         type: string
         required: false
         default: ''
+      youtube_queries:
+        description: 'YouTube search queries for this run (empty = default 30)'
+        type: string
+        required: false
+        default: ''
 
 concurrency:
   group: scrape
@@ -80,3 +85,7 @@ jobs:
           AMAZON_MOVERS_ENABLED: '1'
           AMAZON_DELAY_MS: '2500'
           DEMAND_RETENTION_DAYS: '60'
+          YOUTUBE_ENABLED: '1'
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          YOUTUBE_MAX_QUERIES: ${{ inputs.youtube_queries || '30' }}
+          YOUTUBE_DAILY_BUDGET: '9000'
