@@ -1,0 +1,22 @@
+name: probe-shop-new
+on:
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: lai-tan/signal-deck
+          ref: main
+          token: ${{ secrets.SRC_TOKEN }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --no-audit --no-fund
+        working-directory: scraper
+      - run: npx playwright install --with-deps chromium
+        working-directory: scraper
+      - run: npx tsx src/probe_shop_new.ts
+        working-directory: scraper
