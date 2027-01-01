@@ -66,7 +66,7 @@ jobs:
             [.workflow_runs[]
              | select((.created_at | fromdateiso8601) > ($now - 36000))
              | select(.id != $self)
-             | select(.status == "in_progress" or .status == "queued" or .status == "waiting" or .conclusion == "success")
+             | select(.status == "in_progress" or .conclusion == "success")
             ] | length')
           if [ "$recent" -gt 0 ]; then
             echo "recent schedule run already succeeded/running ($recent); skipping this run"
